@@ -78,6 +78,9 @@ export default function MagnetometerPage() {
   // Station day shown in the charts (null until the day list loads, then
   // the most recent day on record).
   const [day, setDay] = useState<string | null>(null);
+  // Admins only: the whole archive on one chart. Off by default - everyone
+  // lands on the newest station day.
+  const [allData, setAllData] = useState(false);
   const [latest, setLatest] = useState<MagnetometerLatest | null>(null);
   const [loadingChart, setLoadingChart] = useState(false);
   const [chartError, setChartError] = useState<string | null>(null);
@@ -128,19 +131,29 @@ export default function MagnetometerPage() {
       .catch(() => {});
   }, [token]);
 
-  const hasAccess =
-    user?.role === "ADMIN" || myRequest?.status === "APPROVED" || myRequest?.status === "FULFILLED";
+  const isAdmin = user?.role === "ADMIN";
+  const hasAccess = isAdmin || myRequest?.status === "APPROVED" || myRequest?.status === "FULFILLED";
 
   useEffect(() => {
-    if (!token || !hasAccess || !day) return;
+    if (!token || !hasAccess || (!day && !allData)) return;
     setLoadingChart(true);
     setChartError(null);
+    const query = allData ? "all=1" : `day=${day}`;
     api
-      .get<MagnetometerLatest>(`/magnetometer/latest?day=${day}&resolution=${resolution}`, token)
+      .get<MagnetometerLatest>(`/magnetometer/latest?${query}&resolution=${resolution}`, token)
       .then(setLatest)
       .catch((err) => setChartError(err instanceof ApiError ? err.message : "Could not load chart data."))
       .finally(() => setLoadingChart(false));
-  }, [token, hasAccess, day, resolution, retryCount]);
+  }, [token, hasAccess, day, allData, resolution, retryCount]);
+
+  const showAll = () => {
+    setAllData(true);
+    setRangePreview(null);
+    // A whole archive at minute detail is too many points to draw.
+    setResolution((r) => (r === "minute" ? "hour" : r));
+    if (status?.earliestReading) setFromDate(isoDate(new Date(status.earliestReading)));
+    if (status?.latestReading) setToDate(isoDate(new Date(status.latestReading)));
+  };
 
   const previewRange = useCallback(async () => {
     if (!token || !fromDate || !toDate) return;
@@ -229,7 +242,9 @@ export default function MagnetometerPage() {
 
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h3 className="font-display text-lg font-bold text-[var(--mag-text-primary)]">Station day</h3>
+                <h3 className="font-display text-lg font-bold text-[var(--mag-text-primary)]">
+                  {rangePreview ? "Custom range" : allData ? "All data" : "Station day"}
+                </h3>
                 {chartData?.start && chartData?.end && (
                   <p className="mt-0.5 text-xs text-[var(--mag-text-faint)]">
                     {rangePreview ? "Range preview · " : ""}{utcTime(chartData.start)} – {utcTime(chartData.end)}
@@ -237,17 +252,30 @@ export default function MagnetometerPage() {
                 )}
               </div>
               <div className="inline-flex max-w-full flex-wrap gap-1 rounded-2xl border border-[var(--mag-panel-border)] bg-[var(--mag-card-bg)] p-1">
+                {isAdmin && (status?.days?.length ?? 0) > 0 && (
+                  <button
+                    onClick={showAll}
+                    className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
+                      allData && !rangePreview
+                        ? "bg-cespar-red text-white"
+                        : "text-[var(--mag-text-secondary)] hover:text-[var(--mag-text-primary)]"
+                    }`}
+                  >
+                    All
+                  </button>
+                )}
                 {(status?.days ?? []).map((d) => (
                   <button
                     key={d.date}
                     onClick={() => {
+                      setAllData(false);
                       setDay(d.date);
                       setRangePreview(null);
                       setFromDate(isoDate(new Date(d.start)));
                       setToDate(isoDate(new Date(d.end)));
                     }}
                     className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
-                      day === d.date
+                      day === d.date && !allData && !rangePreview
                         ? "bg-cespar-red text-white"
                         : "text-[var(--mag-text-secondary)] hover:text-[var(--mag-text-primary)]"
                     }`}
@@ -279,11 +307,13 @@ export default function MagnetometerPage() {
                         key={value}
                         role="tab"
                         aria-selected={resolution === value}
+                        disabled={value === "minute" && allData && !rangePreview}
+                        title={value === "minute" && allData && !rangePreview ? "Pick a shorter range for minute detail" : undefined}
                         onClick={() => {
                           setResolution(value);
                           setRangePreview(null);
                         }}
-                        className={`rounded-full px-3 py-1.5 text-xs font-medium capitalize transition-colors ${
+                        className={`rounded-full px-3 py-1.5 text-xs font-medium capitalize transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                           resolution === value ? "bg-cespar-red text-white" : "text-[var(--mag-text-secondary)] hover:text-[var(--mag-text-primary)]"
                         }`}
                       >
@@ -334,8 +364,9 @@ export default function MagnetometerPage() {
                 <h3 className="font-display text-lg font-bold text-[var(--mag-text-primary)]">Download raw data</h3>
               </div>
               <p className="mt-1 text-sm text-[var(--mag-text-secondary)]">
-                Full-resolution CSV (about one reading every 8 seconds) for a date range, up to 90 days per
-                request, timestamps in UTC. The dates below are set to the station day shown above.
+                Full-resolution CSV (about one reading every 8 seconds) for a date range,{" "}
+                {isAdmin ? "any length (admin)" : "up to 90 days per request"}, timestamps in UTC. The dates below
+                follow what&apos;s shown above{isAdmin ? " - pick any From/To and press Preview range to chart it" : ""}.
               </p>
 
               {downloadError && (

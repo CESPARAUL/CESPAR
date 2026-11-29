@@ -186,3 +186,59 @@ class StationUploadTests(TestCase):
 
     def test_bad_file_name_is_refused(self):
         self.assertEqual(self.send(DAT, name="notes.dat").status_code, 400)
+
+
+DAT_LATER = (
+    "2026 6 1 0 0 7 54924.0 16658.0 16571.0 59739.0 -50.0\n"
+    "2026 6 1 0 2 7 54925.0 16659.0 16572.0 59740.0 -50.0\n"
+)
+
+
+@override_settings(RESEND_API_KEY="", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+                   FRONTEND_BASE_URL="https://cespar.space", MEDIA_ROOT=tempfile.mkdtemp())
+class AdminAllDataTests(TestCase):
+    """Admins can see the whole archive ("All") and any range; everyone
+    still lands on the newest station day by default."""
+
+    as_user = MagnetometerRequestFlowTests.as_user
+
+    def setUp(self):
+        MagnetometerRequestFlowTests.setUp(self)
+        imp = MagnetometerImport(file_date=date(2026, 6, 1))
+        imp.file.save("MagData_01_Jun_2026.dat", ContentFile(DAT_LATER.encode()), save=True)
+        ingest_import(imp)
+        self.researcher_with_access = User.objects.create_user(email="ok@example.com", password="x", name="Ok")
+        DataRequest.objects.create(user=self.researcher_with_access, dataset=self.dataset,
+                                   purpose="Long enough purpose text.", status=DataRequest.Status.APPROVED)
+
+    def test_default_is_the_newest_station_day(self):
+        data = self.as_user(self.admin).get("/api/magnetometer/latest").data
+        self.assertEqual(data["day"], "2026-06-01")
+        self.assertEqual(data["count"], 2)
+
+    def test_admin_all_covers_every_day(self):
+        data = self.as_user(self.admin).get("/api/magnetometer/latest?all=1&resolution=hour").data
+        self.assertTrue(data["all"])
+        self.assertEqual(data["start"][:10], "2026-03-03")
+        self.assertEqual(data["end"][:10], "2026-06-01")
+        self.assertEqual(data["count"], 2)  # one hour bucket on each day
+
+    def test_all_at_minute_detail_over_a_month_is_refused_clearly(self):
+        res = self.as_user(self.admin).get("/api/magnetometer/latest?all=1&resolution=minute")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("hour or day", res.data["message"])
+
+    def test_only_admins_get_all(self):
+        res = self.as_user(self.researcher_with_access).get("/api/magnetometer/latest?all=1&resolution=hour")
+        self.assertEqual(res.status_code, 403)
+
+    def test_long_ranges_are_admin_only(self):
+        url = "/api/magnetometer/latest?from=2026-03-01&to=2026-06-30&resolution=day"
+        self.assertEqual(self.as_user(self.researcher_with_access).get(url).status_code, 400)
+        res = self.as_user(self.admin).get(url)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["count"], 2)
+        dl = "/api/magnetometer/download?from=2026-03-01&to=2026-06-30"
+        self.assertEqual(self.as_user(self.researcher_with_access).get(dl).status_code, 400)
+        csv = b"".join(self.as_user(self.admin).get(dl).streaming_content).decode()
+        self.assertEqual(len(csv.splitlines()), 1 + 3 + 2)
