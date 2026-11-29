@@ -242,3 +242,26 @@ class AdminAllDataTests(TestCase):
         self.assertEqual(self.as_user(self.researcher_with_access).get(dl).status_code, 400)
         csv = b"".join(self.as_user(self.admin).get(dl).streaming_content).decode()
         self.assertEqual(len(csv.splitlines()), 1 + 3 + 2)
+
+    def test_hourly_averages_are_kept_on_ingest(self):
+        from apps.magnetometer.models import MagnetometerHourly
+        hours = list(MagnetometerHourly.objects.values_list("timestamp", "minutes"))
+        self.assertEqual([(t.isoformat(), n) for t, n in hours],
+                         [("2026-03-03T05:00:00+00:00", 2), ("2026-06-01T05:00:00+00:00", 2)])
+        day = self.as_user(self.admin).get("/api/magnetometer/latest?all=1&resolution=day").data
+        self.assertEqual([p["timestamp"][:10] for p in day["points"]], ["2026-03-03", "2026-06-01"])
+        minute = self.as_user(self.admin).get("/api/magnetometer/latest?day=2026-06-01").data["points"]
+        self.assertAlmostEqual(day["points"][1]["f"], round(sum(p["f"] for p in minute) / 2, 2), places=1)
+
+
+@override_settings(STATION_UPLOAD_TOKEN="pi-secret", MEDIA_ROOT=tempfile.mkdtemp())
+class HourlyTopUpTests(TestCase):
+    URL = StationUploadTests.URL
+
+    def test_a_growing_file_updates_its_hour(self):
+        from apps.magnetometer.models import MagnetometerHourly
+        lines = DAT.splitlines(keepends=True)
+        StationUploadTests.send(self, "".join(lines[:1]))
+        self.assertEqual(MagnetometerHourly.objects.get().minutes, 1)
+        StationUploadTests.send(self, DAT)
+        self.assertEqual(MagnetometerHourly.objects.get().minutes, 2)

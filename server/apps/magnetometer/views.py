@@ -1,5 +1,4 @@
 from datetime import date, datetime, timedelta, timezone
-from statistics import median
 
 from django.db.models import Sum
 from django.http import StreamingHttpResponse
@@ -8,53 +7,12 @@ from rest_framework import permissions
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.magnetometer.models import MagnetometerImport, MagnetometerReading
+from apps.magnetometer.binning import RESOLUTION_MINUTES, despike_and_bin, stream_points
+from apps.magnetometer.models import MagnetometerHourly, MagnetometerImport, MagnetometerReading
 from apps.magnetometer.permissions import HasApprovedMagnetometerAccess, HasRequestedMagnetometerAccess
 
 MAX_LATEST_HOURS = 24 * 30
 MAX_DOWNLOAD_DAYS = 90
-RESOLUTION_MINUTES = {"minute": 1, "hour": 60, "day": 24 * 60}
-
-
-def _despike_and_bin(readings, field_names=("x", "y", "z", "f")):
-    """Group raw ~8s samples into 1-minute means for the chart, rejecting
-    outliers within each minute first via a median-absolute-deviation
-    threshold — the same style of despiking the station's own analysis
-    scripts use, since raw samples are too spiky to plot directly."""
-    buckets = {}
-    for reading in readings:
-        key = reading.timestamp.replace(second=0, microsecond=0)
-        buckets.setdefault(key, []).append(reading)
-
-    points = []
-    for key in sorted(buckets):
-        group = buckets[key]
-        point = {"timestamp": key}
-        for field in field_names:
-            values = [getattr(r, field) for r in group]
-            mid = median(values)
-            mad = median([abs(v - mid) for v in values]) * 1.4826 or 1.0
-            kept = [v for v in values if abs(v - mid) <= 3 * mad] or values
-            point[field] = sum(kept) / len(kept)
-        points.append(point)
-    return points
-
-
-def _aggregate_points(points, minutes):
-    """Average already-despiked minute points into UTC-aligned windows."""
-    if minutes == 1:
-        return points
-    buckets = {}
-    for point in points:
-        timestamp = point["timestamp"]
-        key = timestamp.replace(minute=timestamp.minute - timestamp.minute % minutes, second=0, microsecond=0)
-        if minutes == 24 * 60:
-            key = key.replace(hour=0, minute=0)
-        buckets.setdefault(key, []).append(point)
-    return [
-        {"timestamp": key, **{field: sum(p[field] for p in group) / len(group) for field in ("x", "y", "z", "f")}}
-        for key, group in sorted(buckets.items())
-    ]
 
 
 ALL_DATA_MINUTE_MAX_DAYS = 31
@@ -66,62 +24,30 @@ def _is_admin(user):
     return getattr(user, "role", None) == User.Role.ADMIN
 
 
-def _stream_points(queryset):
-    """Same result as _despike_and_bin(list(queryset)), but streams rows so
-    a months-long range (admins' "All") doesn't hold every raw reading in
-    memory at once - only one minute of samples at a time."""
-
-    class _Row:
-        __slots__ = ("timestamp", "x", "y", "z", "f")
-
-    points, bucket, key = [], [], None
-    rows = queryset.order_by("timestamp").values_list("timestamp", "x", "y", "z", "f").iterator(chunk_size=5000)
-    for timestamp, x, y, z, f in rows:
-        minute = timestamp.replace(second=0, microsecond=0)
-        if key is not None and minute != key:
-            points.extend(_despike_and_bin(bucket))
-            bucket = []
-        key = minute
-        row = _Row()
-        row.timestamp, row.x, row.y, row.z, row.f = timestamp, x, y, z, f
-        bucket.append(row)
-    if bucket:
-        points.extend(_despike_and_bin(bucket))
-    return points
-
-
-def _db_bucket_points(queryset, resolution):
-    """Hour/day points computed inside Postgres: the median of the raw
-    samples in each UTC hour/day. The median ignores the logger's spikes
-    the same way the per-minute despiking does, and nothing but the
-    finished buckets reaches Python - so months of data ("All") come back
-    in seconds instead of exhausting the server's memory. Returns None
-    when the database can't do it (SQLite locally/in tests)."""
-    from django.db import connection
-
-    if resolution == "minute" or connection.vendor != "postgresql":
-        return None
-    unit = "hour" if resolution == "hour" else "day"
-    inner, params = queryset.order_by().values("timestamp", "x", "y", "z", "f").query.sql_with_params()
-    median = "percentile_cont(0.5) WITHIN GROUP (ORDER BY sub.{0})"
-    sql = (
-        f"SELECT date_trunc('{unit}', sub.timestamp AT TIME ZONE 'UTC') AS bucket, "
-        + ", ".join(median.format(f) for f in ("x", "y", "z", "f"))
-        + f" FROM ({inner}) sub GROUP BY bucket ORDER BY bucket"
-    )
-    with connection.cursor() as cursor:
-        cursor.execute(sql, params)
-        return [
-            {"timestamp": bucket.replace(tzinfo=timezone.utc), "x": x, "y": y, "z": z, "f": f}
-            for bucket, x, y, z, f in cursor.fetchall()
-        ]
-
-
-def _chart_points(queryset, resolution):
-    points = _db_bucket_points(queryset, resolution)
-    if points is None:
-        points = _aggregate_points(_stream_points(queryset), RESOLUTION_MINUTES[resolution])
-    return points
+def _chart_points(readings, resolution, lo=None, hi=None):
+    """Minute charts are binned from the raw readings. Hour/day charts
+    come from the stored hourly averages (see MagnetometerHourly) - reading
+    millions of raw rows per request crashed or timed out the server."""
+    if resolution == "minute":
+        return stream_points(readings)
+    hourly = MagnetometerHourly.objects.order_by("timestamp")
+    if lo is not None:
+        hourly = hourly.filter(timestamp__gte=lo.replace(minute=0, second=0, microsecond=0))
+    if hi is not None:
+        hourly = hourly.filter(timestamp__lte=hi)
+    rows = list(hourly.values_list("timestamp", "x", "y", "z", "f", "minutes"))
+    if resolution == "hour":
+        return [{"timestamp": t, "x": x, "y": y, "z": z, "f": f} for t, x, y, z, f, _ in rows]
+    days = {}
+    for t, x, y, z, f, n in rows:  # minute-weighted, same as averaging the minutes
+        acc = days.setdefault(t.replace(hour=0), [0.0, 0.0, 0.0, 0.0, 0])
+        for i, v in enumerate((x, y, z, f)):
+            acc[i] += v * n
+        acc[4] += n
+    return [
+        {"timestamp": day, **{k: acc[i] / acc[4] for i, k in enumerate(("x", "y", "z", "f"))}}
+        for day, acc in sorted(days.items())
+    ]
 
 
 def _station_days():
@@ -168,7 +94,7 @@ class MagnetometerLatestView(APIView):
             if resolution == "minute" and first and (last.timestamp - first.timestamp).days > ALL_DATA_MINUTE_MAX_DAYS:
                 return Response({"message": f"The whole archive is too long for minute detail - choose hour or day, or a range of up to {ALL_DATA_MINUTE_MAX_DAYS} days"}, status=400)
             readings = MagnetometerReading.objects.all()
-            chosen = None
+            chosen, lo, hi = None, None, None
         elif from_str or to_str:
             if not from_str or not to_str:
                 return Response({"message": "'from' and 'to' must be used together"}, status=400)
@@ -185,13 +111,14 @@ class MagnetometerLatestView(APIView):
             start_dt = datetime.combine(start, datetime.min.time(), tzinfo=timezone.utc)
             end_dt = datetime.combine(end, datetime.max.time(), tzinfo=timezone.utc)
             readings = MagnetometerReading.objects.filter(timestamp__gte=start_dt, timestamp__lte=end_dt)
-            chosen = None
+            chosen, lo, hi = None, start_dt, end_dt
         elif day or "hours" not in request.query_params:
             days = _station_days()
             chosen = next((d for d in days if d["date"] == day), None) if day else (days[0] if days else None)
             if day and not chosen:
                 return Response({"message": f"No magnetometer data for {day}"}, status=404)
             readings = chosen["import"].readings.all() if chosen else MagnetometerReading.objects.none()
+            lo, hi = (chosen["start"], chosen["end"]) if chosen else (None, None)
         else:
             try:
                 hours = int(request.query_params.get("hours", 24))
@@ -203,8 +130,9 @@ class MagnetometerLatestView(APIView):
             readings = MagnetometerReading.objects.filter(
                 timestamp__gt=until - timedelta(hours=hours), timestamp__lte=until
             )
-            chosen = None
-        points = _chart_points(readings, resolution)
+            chosen, lo, hi = None, until - timedelta(hours=hours), until
+        has_data = all_data or lo is not None
+        points = _chart_points(readings, resolution, lo, hi) if has_data else []
 
         return Response({
             "day": chosen["date"] if chosen else None,
@@ -242,7 +170,7 @@ class MagnetometerPreviewView(APIView):
         days = _station_days()
         if not days:
             return Response({"day": None, "start": None, "end": None, "count": 0, "points": [], "bin_minutes": PREVIEW_BIN_MINUTES})
-        minute_points = _despike_and_bin(list(days[0]["import"].readings.order_by("timestamp")))
+        minute_points = despike_and_bin(list(days[0]["import"].readings.order_by("timestamp")))
         bins = {}
         for p in minute_points:
             ts = p["timestamp"]

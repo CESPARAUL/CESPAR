@@ -55,3 +55,20 @@ class MagnetometerReading(models.Model):
 
     def __str__(self):
         return f"{self.timestamp.isoformat()} F={self.f:.1f}"
+
+
+class MagnetometerHourly(models.Model):
+    """Despiked average for one UTC hour - the same value the hour chart
+    used to compute from raw readings on every request. Kept up to date on
+    ingest so hour/day charts over months ("All") read a few thousand rows
+    instead of millions."""
+
+    timestamp = models.DateTimeField(unique=True)  # start of the hour, UTC
+    x = models.FloatField()
+    y = models.FloatField()
+    z = models.FloatField()
+    f = models.FloatField()
+    minutes = models.PositiveSmallIntegerField()  # minutes with data; weights day averages
+
+    class Meta:
+        ordering = ["timestamp"]
