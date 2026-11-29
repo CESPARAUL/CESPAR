@@ -7,7 +7,7 @@ import {
   useState,
   useCallback,
 } from "react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { AuthUser } from "@/types";
 
 type AuthContextValue = {
@@ -45,15 +45,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!stored) return;
 
       setToken(stored);
-      try {
-        const res = await api.get<{ user: AuthUser }>("/auth/me", stored);
-        setUser(res.user);
-      } catch {
-        window.localStorage.removeItem(STORAGE_KEY);
-        setToken(null);
-      } finally {
-        setLoading(false);
+      // Only an expired/invalid token signs you out. A server that is
+      // waking up or restarting (503, network error) is retried instead.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          const res = await api.get<{ user: AuthUser }>("/auth/me", stored);
+          setUser(res.user);
+          break;
+        } catch (err) {
+          if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+            window.localStorage.removeItem(STORAGE_KEY);
+            setToken(null);
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+        }
       }
+      setLoading(false);
     }
 
     void restoreSession().then(() => setLoading(false));

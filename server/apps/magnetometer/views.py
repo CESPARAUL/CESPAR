@@ -89,6 +89,40 @@ def _stream_points(queryset):
     return points
 
 
+def _db_bucket_points(queryset, resolution):
+    """Hour/day points computed inside Postgres: the median of the raw
+    samples in each UTC hour/day. The median ignores the logger's spikes
+    the same way the per-minute despiking does, and nothing but the
+    finished buckets reaches Python - so months of data ("All") come back
+    in seconds instead of exhausting the server's memory. Returns None
+    when the database can't do it (SQLite locally/in tests)."""
+    from django.db import connection
+
+    if resolution == "minute" or connection.vendor != "postgresql":
+        return None
+    unit = "hour" if resolution == "hour" else "day"
+    inner, params = queryset.order_by().values("timestamp", "x", "y", "z", "f").query.sql_with_params()
+    median = "percentile_cont(0.5) WITHIN GROUP (ORDER BY sub.{0})"
+    sql = (
+        f"SELECT date_trunc('{unit}', sub.timestamp AT TIME ZONE 'UTC') AS bucket, "
+        + ", ".join(median.format(f) for f in ("x", "y", "z", "f"))
+        + f" FROM ({inner}) sub GROUP BY bucket ORDER BY bucket"
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(sql, params)
+        return [
+            {"timestamp": bucket.replace(tzinfo=timezone.utc), "x": x, "y": y, "z": z, "f": f}
+            for bucket, x, y, z, f in cursor.fetchall()
+        ]
+
+
+def _chart_points(queryset, resolution):
+    points = _db_bucket_points(queryset, resolution)
+    if points is None:
+        points = _aggregate_points(_stream_points(queryset), RESOLUTION_MINUTES[resolution])
+    return points
+
+
 def _station_days():
     """Each ingested daily file = one station day (24h from 05:00 UTC,
     the logger's midnight), newest first, with its UTC span."""
@@ -165,7 +199,7 @@ class MagnetometerLatestView(APIView):
                 timestamp__gt=until - timedelta(hours=hours), timestamp__lte=until
             )
             chosen = None
-        points = _aggregate_points(_stream_points(readings), RESOLUTION_MINUTES[resolution])
+        points = _chart_points(readings, resolution)
 
         return Response({
             "day": chosen["date"] if chosen else None,
