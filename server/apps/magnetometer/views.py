@@ -126,14 +126,22 @@ def _chart_points(queryset, resolution):
 def _station_days():
     """Each ingested daily file = one station day (24h from 05:00 UTC,
     the logger's midnight), newest first, with its UTC span."""
-    days = []
-    for imp in MagnetometerImport.objects.filter(row_count__gt=0).order_by("-file_date"):
-        span = imp.readings.order_by("timestamp")
-        first, last = span.first(), span.last()
-        if first and last:
-            days.append({"date": imp.file_date.isoformat(), "start": first.timestamp, "end": last.timestamp,
-                         "readings": imp.row_count, "import": imp})
-    return days
+    from django.db.models import Max, Min
+
+    # One grouped query - not two per day: with hundreds of days on a
+    # remote database the per-day lookups took longer than the server's
+    # 30s request limit.
+    imports = (
+        MagnetometerImport.objects.filter(row_count__gt=0)
+        .annotate(first_ts=Min("readings__timestamp"), last_ts=Max("readings__timestamp"))
+        .order_by("-file_date")
+    )
+    return [
+        {"date": imp.file_date.isoformat(), "start": imp.first_ts, "end": imp.last_ts,
+         "readings": imp.row_count, "import": imp}
+        for imp in imports
+        if imp.first_ts and imp.last_ts
+    ]
 
 
 class MagnetometerLatestView(APIView):
