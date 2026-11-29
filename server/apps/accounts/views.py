@@ -170,6 +170,28 @@ class MeView(APIView):
         return Response({"user": UserSerializer(request.user, context={"request": request}).data})
 
 
+class AvatarView(APIView):
+    """GET /api/auth/avatar/<user id> — the user's profile picture.
+
+    Public so a plain <img> tag can load it; ids are random UUIDs. The URL
+    carries ?v=<version>, so the response can be cached for good."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def get(self, request, user_id):
+        from django.http import Http404, HttpResponse
+
+        from apps.accounts.models import UserAvatar
+
+        avatar = UserAvatar.objects.filter(user_id=user_id).first()
+        if avatar is None:
+            raise Http404
+        response = HttpResponse(bytes(avatar.data), content_type=avatar.content_type)
+        response["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 class ChangePasswordView(APIView):
     """POST /api/auth/change-password"""
 

@@ -1,6 +1,7 @@
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
+from apps.accounts.avatars import avatar_url, save_avatar
 from apps.accounts.models import User
 
 
@@ -42,22 +43,28 @@ class UserSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_avatar(self, obj):
-        if not obj.avatar:
-            return None
-        request = self.context.get("request")
-        url = obj.avatar.url
-        return request.build_absolute_uri(url) if request else url
+        return avatar_url(obj, self.context.get("request"))
 
 
 class UpdateProfileSerializer(serializers.ModelSerializer):
+    # Not the model's old `avatar` file field: the upload is resized and
+    # stored in the database (see apps.accounts.avatars).
+    avatar = serializers.ImageField(required=False, write_only=True)
+
     class Meta:
         model = User
         fields = ["name", "institution", "avatar"]
         extra_kwargs = {
             "name": {"required": False},
             "institution": {"required": False},
-            "avatar": {"required": False},
         }
+
+    def update(self, instance, validated_data):
+        upload = validated_data.pop("avatar", None)
+        instance = super().update(instance, validated_data)
+        if upload is not None:
+            save_avatar(instance, upload)
+        return instance
 
     def validate_name(self, value):
         value = value.strip()

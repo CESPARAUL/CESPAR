@@ -73,6 +73,23 @@ class User(AbstractBaseUser, PermissionsMixin, UUIDModel, TimeStampedModel):
         return f"{self.name} <{self.email}>"
 
 
+class UserAvatar(TimeStampedModel):
+    """A user's profile picture, stored in the database as a small JPEG.
+
+    Kept out of MEDIA_ROOT on purpose: Render's disk is wiped on every
+    deploy/restart (and media isn't served at all when DEBUG is off), so
+    file-based avatars 404'd on the live site. `version` goes in the URL
+    so browsers can cache an image forever and still pick up a new one."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="avatar_image")
+    data = models.BinaryField()
+    content_type = models.CharField(max_length=50, default="image/jpeg")
+    version = models.PositiveIntegerField(default=1)
+
+    def __str__(self):
+        return f"Avatar for {self.user}"
+
+
 class EmailOTP(TimeStampedModel):
     """One-time 6-digit numeric code, scoped to a `purpose` so an email-
     verification code can't double as a password-reset code or vice versa."""
