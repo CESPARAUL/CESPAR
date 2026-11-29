@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 from statistics import median
 
+from django.db.models import Sum
 from django.http import StreamingHttpResponse
 from django.utils import timezone as dj_timezone
 from rest_framework import permissions
@@ -126,21 +127,17 @@ def _chart_points(queryset, resolution):
 def _station_days():
     """Each ingested daily file = one station day (24h from 05:00 UTC,
     the logger's midnight), newest first, with its UTC span."""
-    from django.db.models import Max, Min
-
-    # One grouped query - not two per day: with hundreds of days on a
-    # remote database the per-day lookups took longer than the server's
-    # 30s request limit.
+    # Spans are stored on each import, so this never scans the readings
+    # table (millions of rows) - scanning it exceeded the 30s request limit.
     imports = (
-        MagnetometerImport.objects.filter(row_count__gt=0)
-        .annotate(first_ts=Min("readings__timestamp"), last_ts=Max("readings__timestamp"))
+        MagnetometerImport.objects.filter(row_count__gt=0, first_reading_at__isnull=False)
+        .defer("file")
         .order_by("-file_date")
     )
     return [
-        {"date": imp.file_date.isoformat(), "start": imp.first_ts, "end": imp.last_ts,
+        {"date": imp.file_date.isoformat(), "start": imp.first_reading_at, "end": imp.last_reading_at,
          "readings": imp.row_count, "import": imp}
         for imp in imports
-        if imp.first_ts and imp.last_ts
     ]
 
 
@@ -280,7 +277,9 @@ class MagnetometerStatusView(APIView):
         return Response({
             "latest_reading": latest.timestamp.isoformat() if latest else None,
             "earliest_reading": earliest.timestamp.isoformat() if earliest else None,
-            "total_readings": MagnetometerReading.objects.count(),
+            # Summed from the imports - counting the readings table itself
+            # is a full scan of millions of rows.
+            "total_readings": MagnetometerImport.objects.aggregate(n=Sum("row_count"))["n"] or 0,
             # Station days on record, newest first - the chart's day picker.
             "days": [{"date": d["date"], "start": d["start"].isoformat(), "end": d["end"].isoformat(),
                       "readings": d["readings"]} for d in _station_days()],

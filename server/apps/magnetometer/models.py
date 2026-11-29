@@ -20,6 +20,10 @@ class MagnetometerImport(UUIDModel, TimeStampedModel):
     # Size of the copy last loaded. The station re-sends today's file as
     # it grows; a copy that isn't bigger than this one is a duplicate.
     source_bytes = models.PositiveBigIntegerField(default=0)
+    # UTC span of the day's readings, kept here so listing the days never
+    # has to scan the (millions of rows) readings table.
+    first_reading_at = models.DateTimeField(null=True, blank=True)
+    last_reading_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-file_date"]

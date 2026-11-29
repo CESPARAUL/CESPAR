@@ -20,5 +20,9 @@ def ingest_import(import_obj):
     import_obj.row_count = len(parsed.rows)
     import_obj.skipped_row_count = parsed.skipped
     import_obj.parsed_at = dj_timezone.now()
-    import_obj.save(update_fields=["row_count", "skipped_row_count", "parsed_at"])
+    span = import_obj.readings.order_by("timestamp").values_list("timestamp", flat=True)
+    import_obj.first_reading_at = span.first()
+    import_obj.last_reading_at = span.last()
+    import_obj.save(update_fields=["row_count", "skipped_row_count", "parsed_at",
+                                   "first_reading_at", "last_reading_at"])
     return import_obj
