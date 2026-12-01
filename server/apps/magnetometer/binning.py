@@ -46,8 +46,49 @@ def aggregate_points(points, minutes):
     ]
 
 
+SPIKE_SIDE = 5  # minutes compared on each side of a point
+SPIKE_K = 5  # how many robust standard deviations make a spike
+SPIKE_FLOOR_NT = 2.0  # never call a change under ~2 nT x K a spike
+
+
+def remove_spikes(points, field_names=("x", "y", "z", "f")):
+    """Second cleaning pass, across minutes: a minute that jumps away from
+    BOTH the 5 minutes before it and the 5 after it, in the same direction,
+    is a spike (someone near the sensor, an interference burst) and is
+    replaced by the level around it. A real step, like a storm's sudden
+    onset, stays at its new level afterwards, so it agrees with one side
+    and is kept. Spikes up to ~3 minutes wide are caught. Changes values
+    in place and returns the list."""
+    n = len(points)
+    if n < 3:
+        return points
+    times = [p["timestamp"] for p in points]
+    for field in field_names:
+        values = [p[field] for p in points]
+        cleaned = list(values)
+        for i in range(n):
+            # Neighbours within the time window only, so a gap in the data
+            # never compares this minute with readings hours away.
+            left = [values[j] for j in range(max(0, i - SPIKE_SIDE), i)
+                    if (times[i] - times[j]).total_seconds() <= SPIKE_SIDE * 60 + 30]
+            right = [values[j] for j in range(i + 1, min(n, i + 1 + SPIKE_SIDE))
+                     if (times[j] - times[i]).total_seconds() <= SPIKE_SIDE * 60 + 30]
+            if len(left) < 2 or len(right) < 2:
+                continue
+            lm, rm = median(left), median(right)
+            around = left + right
+            mid = median(around)
+            scale = max(median([abs(v - mid) for v in around]) * 1.4826, SPIKE_FLOOR_NT)
+            dl, dr = values[i] - lm, values[i] - rm
+            if abs(dl) > SPIKE_K * scale and abs(dr) > SPIKE_K * scale and (dl > 0) == (dr > 0):
+                cleaned[i] = (lm + rm) / 2
+        for p, v in zip(points, cleaned):
+            p[field] = v
+    return points
+
+
 def stream_points(queryset):
-    """Same result as despike_and_bin(list(queryset)), but streams rows so
+    """despike_and_bin(list(queryset)) then remove_spikes, but streams rows so
     a months-long range (admins' "All") doesn't hold every raw reading in
     memory at once - only one minute of samples at a time."""
 
@@ -67,4 +108,4 @@ def stream_points(queryset):
         bucket.append(row)
     if bucket:
         points.extend(despike_and_bin(bucket))
-    return points
+    return remove_spikes(points)

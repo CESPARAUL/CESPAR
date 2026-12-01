@@ -7,7 +7,7 @@ from rest_framework import permissions
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.magnetometer.binning import RESOLUTION_MINUTES, despike_and_bin, stream_points
+from apps.magnetometer.binning import RESOLUTION_MINUTES, stream_points
 from apps.magnetometer.models import MagnetometerHourly, MagnetometerImport, MagnetometerReading
 from apps.magnetometer.permissions import HasApprovedMagnetometerAccess, HasRequestedMagnetometerAccess
 
@@ -170,7 +170,7 @@ class MagnetometerPreviewView(APIView):
         days = _station_days()
         if not days:
             return Response({"day": None, "start": None, "end": None, "count": 0, "points": [], "bin_minutes": PREVIEW_BIN_MINUTES})
-        minute_points = despike_and_bin(list(days[0]["import"].readings.order_by("timestamp")))
+        minute_points = stream_points(days[0]["import"].readings.all())
         bins = {}
         for p in minute_points:
             ts = p["timestamp"]

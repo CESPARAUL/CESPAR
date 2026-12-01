@@ -6,10 +6,10 @@ from apps.data_requests.utils import approval_note_for, send_request_approved_em
 
 @admin.register(DataRequest)
 class DataRequestAdmin(admin.ModelAdmin):
-    list_display = ["dataset", "user", "status", "archived", "created_at"]
-    list_filter = ["status", "archived", "dataset"]
+    list_display = ["dataset", "user", "requester_category", "status", "archived", "created_at"]
+    list_filter = ["status", "requester_category", "archived", "dataset"]
     search_fields = ["user__email", "dataset__title", "purpose"]
-    readonly_fields = ["created_at", "updated_at"]
+    readonly_fields = ["terms_accepted_at", "created_at", "updated_at"]
     autocomplete_fields = ["user", "dataset"]
     actions = ["approve_requests"]
 

@@ -354,8 +354,9 @@ export default function MagnetometerPage() {
               </>
             )}
             <p className="text-xs text-[var(--mag-text-faint)]">
-              Showing {resolution} averages in UTC. Outliers are rejected within each minute before aggregation;
-              full-resolution raw samples are included in the CSV download below.
+              Showing {resolution} averages in UTC. The charts are cleaned automatically: outliers are rejected
+              within each minute, then short spikes (up to ~3 minutes) are replaced by the level around them. The
+              CSV download below is the uncleaned, full-resolution raw data.
             </p>
 
             <div className="rounded-2xl border border-[var(--mag-panel-border)] bg-[var(--mag-panel-bg)] p-6">

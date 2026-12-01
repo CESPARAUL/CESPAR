@@ -5,6 +5,16 @@ import { Check, Clock, X } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { DataRequest } from "@/types";
 
+const CATEGORY_LABELS: Record<string, string> = {
+  UNDERGRADUATE: "Undergraduate student",
+  POSTGRADUATE: "Postgraduate student (MSc/PhD)",
+  ACADEMIC: "Lecturer / academic staff",
+  INSTITUTE: "Researcher at a research institute",
+  GOVERNMENT: "Government / public agency",
+  COMMERCIAL: "Industry / commercial",
+  OTHER: "Other",
+};
+
 type AdminRequest = DataRequest & { user: { id: string; name: string; email: string; institution: string | null } };
 
 // Admins only: data requests waiting for a decision. Approving a
@@ -69,12 +79,19 @@ export function AdminReview({ token }: { token: string }) {
                   {r.user.institution ? ` · ${r.user.institution}` : ""} ·{" "}
                   {new Date(r.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
                 </p>
-                <p className="mt-2 max-w-2xl text-sm text-white/80">{r.purpose}</p>
-                {(r.dateRangeFrom || r.dateRangeTo) && (
-                  <p className="mt-1 text-xs text-white/50">
-                    Dates asked for: {r.dateRangeFrom || "…"} to {r.dateRangeTo || "…"}
+                {r.requesterCategory && (
+                  <p className="mt-1 text-xs font-medium text-cespar-red-light">
+                    {CATEGORY_LABELS[r.requesterCategory] ?? r.requesterCategory}
                   </p>
                 )}
+                <p className="mt-2 max-w-2xl text-sm text-white/80">{r.purpose}</p>
+                <p className="mt-1 text-xs text-white/50">
+                  {r.dateRangeFrom || r.dateRangeTo
+                    ? `Dates asked for: ${r.dateRangeFrom || "…"} to ${r.dateRangeTo || "…"}`
+                    : "No dates given - ask the requester for the period"}
+                  {" · "}
+                  {r.termsAcceptedAt ? "Accepted the data use terms" : "Before the data use terms"}
+                </p>
               </div>
               <div className="flex shrink-0 gap-2">
                 <button

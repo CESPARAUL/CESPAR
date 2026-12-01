@@ -2,10 +2,12 @@
 
 import { useMemo, useState } from "react";
 import type { MagnetometerPoint } from "@/types";
+import { timeTicks } from "@/lib/time-ticks";
 
 const WIDTH = 800;
 const HEIGHT = 220;
 const PADDING = { top: 16, right: 16, bottom: 28, left: 56 };
+const MAX_TICKS = 12; // every 2 hours across a station day (narrower chart)
 
 export function FieldChart({
   points,
@@ -27,7 +29,7 @@ export function FieldChart({
   const crosshairColor = theme === "dark" ? "rgba(255,255,255,0.25)" : "rgba(15,23,42,0.25)";
   const axisTextColor = theme === "dark" ? "rgba(255,255,255,0.4)" : "rgba(15,23,42,0.45)";
 
-  const { path, min, max, coords } = useMemo(() => {
+  const { path, min, max, coords, ticks } = useMemo(() => {
     const values = points.map((p) => p[field]);
     const min = values.length ? Math.min(...values) : 0;
     const max = values.length ? Math.max(...values) : 1;
@@ -42,7 +44,8 @@ export function FieldChart({
     });
 
     const path = coords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(2)},${c.y.toFixed(2)}`).join(" ");
-    return { path, min, max, coords };
+    const ticks = timeTicks(points.map((p) => p.timestamp), MAX_TICKS);
+    return { path, min, max, coords, ticks };
   }, [points, field]);
 
   if (points.length === 0) {
@@ -58,7 +61,7 @@ export function FieldChart({
       <div className="flex items-center justify-between">
         <span className="label-mono text-[11px] text-[var(--mag-text-secondary)]">{label}</span>
         <span className="label-mono text-[11px] text-[var(--mag-text-faint)]">
-          {hover ? `${hover.point[field].toFixed(1)} ${unit}` : `${min.toFixed(0)}–${max.toFixed(0)} ${unit}`}
+          {hover ? `${formatTick(hover.point.timestamp)} UTC · ${hover.point[field].toFixed(1)} ${unit}` : `${min.toFixed(0)}–${max.toFixed(0)} ${unit}`}
         </span>
       </div>
       <svg
@@ -108,12 +111,27 @@ export function FieldChart({
           </>
         )}
 
-        <text x={PADDING.left} y={HEIGHT - 8} fontSize="10" fill={axisTextColor}>
-          {formatTick(points[0].timestamp)}
-        </text>
-        <text x={WIDTH - PADDING.right} y={HEIGHT - 8} fontSize="10" fill={axisTextColor} textAnchor="end">
-          {hover ? formatTick(hover.point.timestamp) : formatTick(points[points.length - 1].timestamp)}
-        </text>
+        {ticks.map((t) => (
+          <g key={t.index}>
+            <line
+              x1={coords[t.index].x}
+              x2={coords[t.index].x}
+              y1={PADDING.top}
+              y2={HEIGHT - PADDING.bottom}
+              stroke={gridColor}
+            />
+            <text
+              x={coords[t.index].x}
+              y={HEIGHT - 8}
+              fontSize="10"
+              fontWeight={t.major ? 600 : 400}
+              fill={axisTextColor}
+              textAnchor="middle"
+            >
+              {t.label}
+            </text>
+          </g>
+        ))}
       </svg>
     </div>
   );
@@ -121,5 +139,5 @@ export function FieldChart({
 
 function formatTick(iso: string) {
   const d = new Date(iso);
-  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 }

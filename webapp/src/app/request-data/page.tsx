@@ -14,6 +14,26 @@ import { api, ApiError } from "@/lib/api";
 import { setPendingRequest, getPendingRequest, clearPendingRequest } from "@/lib/utils";
 import type { Dataset } from "@/types";
 
+// Proposed CESPAR data use terms (pending the team's final policy) -
+// shown on the request form and accepted with every request.
+const DATA_TERMS = [
+  "Cite CESPAR, Anchor University Lagos, in any work that uses this data, and send us a copy of the publication.",
+  "Do not share or pass the data on to anyone else. Refer others to CESPAR to request it themselves.",
+  "Use the data for research and teaching only. Commercial use needs a separate written agreement.",
+  "Where CESPAR staff prepare custom data or contribute analysis, include the CESPAR principal investigator as a co-author.",
+];
+
+// Who is asking - matches DataRequest.Category on the server.
+const REQUESTER_CATEGORIES = [
+  ["UNDERGRADUATE", "Undergraduate student"],
+  ["POSTGRADUATE", "Postgraduate student (MSc/PhD)"],
+  ["ACADEMIC", "Lecturer / academic staff"],
+  ["INSTITUTE", "Researcher at a research institute"],
+  ["GOVERNMENT", "Government / public agency"],
+  ["COMMERCIAL", "Industry / commercial"],
+  ["OTHER", "Other"],
+] as const;
+
 const categoryIcons: Record<string, typeof Database> = {
   ARCHIVE: Archive,
   RADIO: Radio,
@@ -32,6 +52,8 @@ function RequestDataContent() {
   const [purpose, setPurpose] = useState("");
   const [dateRangeFrom, setDateRangeFrom] = useState("");
   const [dateRangeTo, setDateRangeTo] = useState("");
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [requesterCategory, setRequesterCategory] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -71,7 +93,7 @@ function RequestDataContent() {
     try {
       await api.post(
         "/requests",
-        { datasetId: selected.id, purpose, dateRangeFrom, dateRangeTo },
+        { datasetId: selected.id, purpose, requesterCategory, dateRangeFrom, dateRangeTo, termsAccepted },
         token
       );
       setSuccess(true);
@@ -190,6 +212,8 @@ function RequestDataContent() {
                         setPurpose("");
                         setDateRangeFrom("");
                         setDateRangeTo("");
+                        setTermsAccepted(false);
+                        setRequesterCategory("");
                       }}
                     >
                       Close
@@ -215,6 +239,25 @@ function RequestDataContent() {
                       </p>
                     )}
 
+                    <FormField label="Researcher category" htmlFor="category">
+                      <select
+                        id="category"
+                        required
+                        value={requesterCategory}
+                        onChange={(e) => setRequesterCategory(e.target.value)}
+                        className={inputClasses}
+                      >
+                        <option value="" disabled>
+                          Choose the option that best describes you…
+                        </option>
+                        {REQUESTER_CATEGORIES.map(([value, label]) => (
+                          <option key={value} value={value} className="text-navy-900">
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </FormField>
+
                     <FormField label="Research purpose" htmlFor="purpose">
                       <textarea
                         id="purpose"
@@ -229,19 +272,23 @@ function RequestDataContent() {
                     </FormField>
 
                     <div className="grid grid-cols-2 gap-4">
-                      <FormField label="From (optional)" htmlFor="from">
+                      <FormField label="From" htmlFor="from">
                         <input
                           id="from"
                           type="date"
+                          required
+                          max={dateRangeTo || undefined}
                           value={dateRangeFrom}
                           onChange={(e) => setDateRangeFrom(e.target.value)}
                           className={inputClasses}
                         />
                       </FormField>
-                      <FormField label="To (optional)" htmlFor="to">
+                      <FormField label="To" htmlFor="to">
                         <input
                           id="to"
                           type="date"
+                          required
+                          min={dateRangeFrom || undefined}
                           value={dateRangeTo}
                           onChange={(e) => setDateRangeTo(e.target.value)}
                           className={inputClasses}
@@ -260,6 +307,30 @@ function RequestDataContent() {
                       </FormField>
                     </div>
 
+                    <p className="-mt-1 text-xs text-white/50">
+                      The period of data you need. For the full record, start from the earliest date in the
+                      dataset&apos;s coverage.
+                    </p>
+
+                    <div className="rounded-lg border border-white/15 bg-white/5 p-3.5">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-white/70">Data use terms</p>
+                      <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-white/60">
+                        {DATA_TERMS.map((term) => (
+                          <li key={term}>{term}</li>
+                        ))}
+                      </ul>
+                      <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm text-white/85">
+                        <input
+                          type="checkbox"
+                          required
+                          checked={termsAccepted}
+                          onChange={(e) => setTermsAccepted(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 shrink-0 accent-cespar-red"
+                        />
+                        I agree to the CESPAR data use terms above.
+                      </label>
+                    </div>
+
                     <div className="mt-2 flex gap-3">
                       <Button
                         type="button"
@@ -268,7 +339,7 @@ function RequestDataContent() {
                       >
                         Cancel
                       </Button>
-                      <Button type="submit" disabled={submitting} className="flex-1">
+                      <Button type="submit" disabled={submitting || !termsAccepted} className="flex-1">
                         {submitting ? "Submitting..." : "Submit Request"}
                       </Button>
                     </div>

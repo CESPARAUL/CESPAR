@@ -52,8 +52,25 @@ class MagnetometerRequestFlowTests(TestCase):
 
     def test_request_approve_view_download(self):
         client = self.as_user(self.researcher)
-        res = client.post("/api/requests", {"datasetId": str(self.dataset.id), "purpose": "Studying storm onsets over Lagos."}, format="json")
+        body = {"datasetId": str(self.dataset.id), "purpose": "Studying storm onsets over Lagos."}
+        # A period and the terms are both required.
+        self.assertEqual(client.post("/api/requests", body, format="json").status_code, 400)
+        body.update(dateRangeFrom="2026-03-01", dateRangeTo="2026-03-31")
+        res = client.post("/api/requests", {**body, "requesterCategory": "POSTGRADUATE"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("terms", res.data["message"])
+        self.assertEqual(client.post("/api/requests", {**body, "termsAccepted": True, "dateRangeTo": "2026-02-01"},
+                                     format="json").status_code, 400)  # ends before it starts
+        res = client.post("/api/requests", {**body, "termsAccepted": True}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("category", res.data["message"])
+        res = client.post("/api/requests", {**body, "termsAccepted": True, "requesterCategory": "POSTGRADUATE"},
+                          format="json")
         self.assertEqual(res.status_code, 201, res.data)
+        saved = DataRequest.objects.get()
+        self.assertEqual((saved.date_range_from, saved.date_range_to), ("2026-03-01", "2026-03-31"))
+        self.assertIsNotNone(saved.terms_accepted_at)
+        self.assertEqual(saved.requester_category, "POSTGRADUATE")
         request_id = res.data["request"]["id"]
 
         # Pending: the day list and a coarse preview are visible; full data isn't.
@@ -265,3 +282,32 @@ class HourlyTopUpTests(TestCase):
         self.assertEqual(MagnetometerHourly.objects.get().minutes, 1)
         StationUploadTests.send(self, DAT)
         self.assertEqual(MagnetometerHourly.objects.get().minutes, 2)
+
+
+class SpikeRemovalTests(TestCase):
+    """remove_spikes: isolated jumps go, real steps and gaps are left alone."""
+
+    def series(self, values, start_minute=0):
+        from datetime import datetime, timedelta, timezone
+        t0 = datetime(2026, 3, 3, 5, tzinfo=timezone.utc)
+        return [{"timestamp": t0 + timedelta(minutes=start_minute + i), "x": v, "y": v, "z": v, "f": v}
+                for i, v in enumerate(values)]
+
+    def test_spike_is_replaced_by_the_level_around_it(self):
+        from apps.magnetometer.binning import remove_spikes
+        values = [100.0 + 0.3 * (i % 3) for i in range(30)]
+        values[10] = 900.0  # one-minute spike
+        values[20:23] = [40.0, 35.0, 42.0]  # three-minute dip
+        out = [p["x"] for p in remove_spikes(self.series(values))]
+        self.assertAlmostEqual(out[10], 100.3, delta=1)
+        self.assertTrue(all(abs(v - 100.3) < 1 for v in out[20:23]), out[20:23])
+
+    def test_a_real_step_is_kept(self):
+        from apps.magnetometer.binning import remove_spikes
+        values = [100.0] * 15 + [160.0] * 15  # storm sudden commencement
+        self.assertEqual([p["x"] for p in remove_spikes(self.series(values))], values)
+
+    def test_small_wiggles_are_kept(self):
+        from apps.magnetometer.binning import remove_spikes
+        values = [100.0, 100.2, 100.1, 100.3, 100.1, 105.0, 100.2, 100.1, 100.3, 100.2, 100.1]
+        self.assertEqual([p["x"] for p in remove_spikes(self.series(values))], values)

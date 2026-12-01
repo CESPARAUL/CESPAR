@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { MagnetometerPoint } from "@/types";
+import { timeTicks } from "@/lib/time-ticks";
 
 // Standard observatory "magnetogram" (as INTERMAGNET / USGS quick-looks):
 // X, Y, Z and the total field F stacked, one shared time axis, so a
@@ -15,7 +16,7 @@ const WIDTH = 900;
 const PANEL_H = 96;
 const GAP = 18;
 const PAD = { top: 26, right: 16, bottom: 30, left: 16 };
-const TICKS = 6;
+const MAX_TICKS = 24; // one label per hour across a station day
 
 export function Magnetogram({ points, theme = "dark" }: { points: MagnetometerPoint[]; theme?: "dark" | "light" }) {
   const panels: Panel[] = [
@@ -56,7 +57,7 @@ export function Magnetogram({ points, theme = "dark" }: { points: MagnetometerPo
     );
   }
 
-  const ticks = Array.from({ length: TICKS }, (_, k) => Math.round((k / (TICKS - 1)) * (points.length - 1)));
+  const ticks = timeTicks(points.map((p) => p.timestamp), MAX_TICKS);
   const hovered = hover != null ? points[hover] : null;
 
   return (
@@ -97,17 +98,18 @@ export function Magnetogram({ points, theme = "dark" }: { points: MagnetometerPo
           );
         })}
 
-        {ticks.map((i) => (
-          <g key={i}>
-            <line x1={xAt(i)} x2={xAt(i)} y1={PAD.top} y2={height - PAD.bottom} stroke={grid} />
+        {ticks.map((t) => (
+          <g key={t.index}>
+            <line x1={xAt(t.index)} x2={xAt(t.index)} y1={PAD.top} y2={height - PAD.bottom} stroke={grid} strokeOpacity={t.major ? 1 : 0.6} />
             <text
-              x={xAt(i)}
+              x={xAt(t.index)}
               y={height - 10}
-              fontSize="11"
-              fill={muted}
-              textAnchor={i === 0 ? "start" : i === points.length - 1 ? "end" : "middle"}
+              fontSize="10"
+              fontWeight={t.major ? 600 : 400}
+              fill={t.major ? strong : muted}
+              textAnchor="middle"
             >
-              {utc(points[i].timestamp, i === 0 || i === points.length - 1)}
+              {t.label}
             </text>
           </g>
         ))}

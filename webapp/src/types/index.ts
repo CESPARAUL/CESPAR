@@ -27,6 +27,8 @@ export type DataRequest = {
   purpose: string;
   dateRangeFrom?: string | null;
   dateRangeTo?: string | null;
+  termsAcceptedAt?: string | null;
+  requesterCategory?: string;
   status: RequestStatus;
   adminNote?: string | null;
   archived: boolean;
