@@ -24,6 +24,10 @@ class MagnetometerImport(UUIDModel, TimeStampedModel):
     # has to scan the (millions of rows) readings table.
     first_reading_at = models.DateTimeField(null=True, blank=True)
     last_reading_at = models.DateTimeField(null=True, blank=True)
+    # Days older than services.RAW_KEEP_DAYS keep one despiked mean per
+    # minute instead of every ~8 s sample, so the whole archive fits the
+    # free database. The raw files stay on the station Pi and its Drive copy.
+    minute_averaged = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-file_date"]

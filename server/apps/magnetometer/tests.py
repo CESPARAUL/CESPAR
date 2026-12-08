@@ -22,6 +22,23 @@ DAT = (
 )
 
 
+from unittest.mock import patch
+
+from apps.magnetometer import services as mag_services
+
+_RAW_KEEP = mag_services.RAW_KEEP_DAYS
+
+
+def setUpModule():
+    # Most tests use a March 2026 sample day and check raw-sample
+    # behaviour, so keep every day raw unless a test says otherwise.
+    mag_services.RAW_KEEP_DAYS = 100_000
+
+
+def tearDownModule():
+    mag_services.RAW_KEEP_DAYS = _RAW_KEEP
+
+
 @override_settings(RESEND_API_KEY="", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
                    FRONTEND_BASE_URL="https://cespar.space", MEDIA_ROOT=tempfile.mkdtemp())
 class MagnetometerRequestFlowTests(TestCase):
@@ -311,3 +328,33 @@ class SpikeRemovalTests(TestCase):
         from apps.magnetometer.binning import remove_spikes
         values = [100.0, 100.2, 100.1, 100.3, 100.1, 105.0, 100.2, 100.1, 100.3, 100.2, 100.1]
         self.assertEqual([p["x"] for p in remove_spikes(self.series(values))], values)
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class MinuteAveragedHistoryTests(TestCase):
+    """Days older than RAW_KEEP_DAYS keep one mean per minute."""
+
+    def make(self, text, day=date(2026, 3, 3)):
+        imp = MagnetometerImport(file_date=day)
+        imp.file.save("MagData_03_Mar_2026.dat", ContentFile(text.encode()), save=True)
+        return imp
+
+    def test_old_day_is_stored_as_minute_means(self):
+        with patch.object(mag_services, "RAW_KEEP_DAYS", 60):
+            imp = ingest_import(self.make(DAT), today=date(2026, 12, 8))
+        imp.refresh_from_db()
+        self.assertTrue(imp.minute_averaged)
+        stamps = list(imp.readings.order_by("timestamp").values_list("timestamp", flat=True))
+        self.assertEqual([t.second for t in stamps], [0, 0])  # 2 minutes, not 3 samples
+        self.assertEqual(imp.row_count, 2)
+
+    def test_raw_days_are_thinned_once_they_age(self):
+        imp = ingest_import(self.make(DAT), today=date(2026, 3, 4))
+        self.assertEqual(imp.readings.count(), 3)
+        with patch.object(mag_services, "RAW_KEEP_DAYS", 60):
+            self.assertEqual(mag_services.thin_old_days(today=date(2026, 12, 8)), 1)
+            self.assertEqual(mag_services.thin_old_days(today=date(2026, 12, 8)), 0)
+        imp.refresh_from_db()
+        self.assertTrue(imp.minute_averaged)
+        self.assertEqual(imp.readings.count(), 2)
+        self.assertFalse(imp.file)

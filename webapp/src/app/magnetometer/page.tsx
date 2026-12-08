@@ -356,7 +356,7 @@ export default function MagnetometerPage() {
             <p className="text-xs text-[var(--mag-text-faint)]">
               Showing {resolution} averages in UTC. The charts are cleaned automatically: outliers are rejected
               within each minute, then short spikes (up to ~3 minutes) are replaced by the level around them. The
-              CSV download below is the uncleaned, full-resolution raw data.
+              CSV download below is the uncleaned raw data (1-minute averages for days older than 60 days).
             </p>
 
             <div className="rounded-2xl border border-[var(--mag-panel-border)] bg-[var(--mag-panel-bg)] p-6">
@@ -365,7 +365,8 @@ export default function MagnetometerPage() {
                 <h3 className="font-display text-lg font-bold text-[var(--mag-text-primary)]">Download raw data</h3>
               </div>
               <p className="mt-1 text-sm text-[var(--mag-text-secondary)]">
-                Full-resolution CSV (about one reading every 8 seconds) for a date range,{" "}
+                CSV for a date range: about one reading every 8 seconds for the last 60 days, and one cleaned
+                1-minute average per minute for older days,{" "}
                 {isAdmin ? "any length (admin)" : "up to 90 days per request"}, timestamps in UTC. The dates below
                 follow what&apos;s shown above{isAdmin ? " - pick any From/To and press Preview range to chart it" : ""}.
               </p>

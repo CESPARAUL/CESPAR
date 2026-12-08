@@ -19,7 +19,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.magnetometer.models import MagnetometerImport
-from apps.magnetometer.services import ingest_import
+from apps.magnetometer.services import ingest_import, thin_old_days
 
 FNAME_RE = re.compile(r"^MagData_(\d{1,2})_([A-Za-z]{3})_(\d{4})\.dat$")
 MONTHS = {m: i + 1 for i, m in enumerate(
@@ -92,6 +92,12 @@ class StationUploadView(APIView):
         import_obj.save()
         ingest_import(import_obj)
         added = import_obj.readings.count() - before
+        if import_obj.minute_averaged and import_obj.file:
+            # The raw file stays on the station; don't keep 1 MB a day here.
+            import_obj.file.delete(save=False)
+            MagnetometerImport.objects.filter(pk=import_obj.pk).update(file="")
+        thin_old_days()
         return Response({"status": "loaded", "date": file_date.isoformat(), "readings": import_obj.row_count,
-                         "new_readings": added, "skipped_lines": import_obj.skipped_row_count},
+                         "new_readings": added, "skipped_lines": import_obj.skipped_row_count,
+                         "minute_averaged": import_obj.minute_averaged},
                         status=status.HTTP_201_CREATED)
