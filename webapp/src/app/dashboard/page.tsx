@@ -179,10 +179,10 @@ export default function DashboardPage() {
                             <status.icon className="h-3.5 w-3.5" />
                             {status.label}
                           </span>
-                          {r.dataset.slug === "magnetometer-data" &&
+                          {(r.dataset.slug === "magnetometer-data" || r.dataset.slug === "weather-station") &&
                             (r.status === "APPROVED" || r.status === "FULFILLED") && (
                               <Link
-                                href="/magnetometer"
+                                href={r.dataset.slug === "weather-station" ? "/weather" : "/magnetometer"}
                                 className="text-xs font-medium text-cespar-red-light hover:text-cespar-red"
                               >
                                 View live data →

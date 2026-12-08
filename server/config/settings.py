@@ -53,6 +53,7 @@ LOCAL_APPS = [
     "apps.data_requests",
     "apps.bulletins",
     "apps.magnetometer",
+    "apps.weather",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -197,6 +198,9 @@ CORS_ALLOW_CREDENTIALS = True
 # pushes MagData_*.dat files to /api/magnetometer/station/upload. Empty =
 # station uploads switched off.
 STATION_UPLOAD_TOKEN = env("STATION_UPLOAD_TOKEN", default="")
+# The weather station PC's token (/api/weather/station/*). Empty = it uses
+# STATION_UPLOAD_TOKEN too.
+WEATHER_STATION_TOKEN = env("WEATHER_STATION_TOKEN", default="")
 
 RESEND_API_KEY = env("RESEND_API_KEY", default="")
 _default_email_backend = (

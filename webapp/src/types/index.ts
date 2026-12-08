@@ -68,3 +68,45 @@ export type MagnetometerLatest = {
   count: number;
   points: MagnetometerPoint[];
 };
+
+// Weather station (Davis WeatherLink) - metric, UTC.
+export type WeatherDay = {
+  date: string; // UTC day
+  readings: number;
+  rainMm: number;
+  tempMaxC: number | null;
+  tempMinC: number | null;
+};
+
+export type WeatherStatus = {
+  latestReading: string | null;
+  earliestReading: string | null;
+  totalReadings: number;
+  days: WeatherDay[];
+};
+
+export type WeatherPoint = {
+  timestamp: string;
+  tempC: number | null;
+  tempMaxC: number | null;
+  tempMinC: number | null;
+  humidity: number | null;
+  pressureHpa: number | null;
+  rainMm: number | null;
+  rainRateMaxMmH: number | null;
+  windMs: number | null;
+  gustMs: number | null;
+  windDirDeg: number | null;
+  solarWm2: number | null;
+  uvIndex: number | null;
+};
+
+export type WeatherLatest = {
+  day: string | null;
+  all?: boolean;
+  resolution?: "reading" | "hour" | "day";
+  start: string | null;
+  end: string | null;
+  count: number;
+  points: WeatherPoint[];
+};

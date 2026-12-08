@@ -14,6 +14,7 @@ urlpatterns = [
     path("api/requests", include("apps.data_requests.urls")),
     path("api/bulletins", include("apps.bulletins.urls")),
     path("api/magnetometer", include("apps.magnetometer.urls")),
+    path("api/weather", include("apps.weather.urls")),
 ]
 
 if settings.DEBUG:

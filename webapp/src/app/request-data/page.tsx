@@ -148,9 +148,9 @@ function RequestDataContent() {
                     </div>
                   </dl>
 
-                  {dataset.slug === "magnetometer-data" && (
+                  {(dataset.slug === "magnetometer-data" || dataset.slug === "weather-station") && (
                     <Link
-                      href="/magnetometer"
+                      href={dataset.slug === "weather-station" ? "/weather" : "/magnetometer"}
                       className="mt-4 text-xs font-medium text-cespar-red-light hover:text-cespar-red"
                     >
                       View live data →
