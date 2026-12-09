@@ -6,6 +6,7 @@ import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { FloatingWhatsApp } from "@/components/layout/FloatingWhatsApp";
 import { AccountSidebar, AccountPageShell, HideOnAccountPage } from "@/components/layout/AccountSidebar";
+import { shareMetadata } from "@/lib/share-metadata";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -25,9 +26,8 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CESPAR | Centre for Space Research, Anchor University Lagos",
-  description:
-    "Centre for Space Research (CESPAR), Anchor University Lagos advances atmospheric, solar-terrestrial and radio science research through ground-based facilities and open research data access.",
+  metadataBase: new URL("https://cespar.space"),
+  ...shareMetadata("CESPAR | Centre for Space Research", "Explore space science, research and data from the Centre for Space Research at Anchor University Lagos.", "/", "cespar-home-v1.jpg"),
   keywords: [
     "CESPAR",
     "Centre for Space Research",
