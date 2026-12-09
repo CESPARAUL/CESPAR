@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-const site = "https://cespar.space";
+const site = "https://www.cespar.space";
 
 export function shareMetadata(title: string, description: string, path: string, image: string): Metadata {
   const imageUrl = `${site}/images/${image}`;

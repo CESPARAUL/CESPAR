@@ -26,7 +26,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://cespar.space"),
+  metadataBase: new URL("https://www.cespar.space"),
   ...shareMetadata("CESPAR | Centre for Space Research", "Explore space science, research and data from the Centre for Space Research at Anchor University Lagos.", "/", "cespar-home-v1.jpg"),
   keywords: [
     "CESPAR",
