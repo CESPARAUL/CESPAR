@@ -220,7 +220,7 @@ DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="CESPAR <no-reply@cespar.
 # reply-to, so requests are handled by email (not WhatsApp).
 DATA_REQUEST_ADMIN_EMAILS = env.list(
     "DATA_REQUEST_ADMIN_EMAILS",
-    default=["aulspacelab@gmail.com", "aulspacecenter@gmail.com", "vnwankwo@aul.edu.ng"],
+    default=["aulspacelab@gmail.com", "aulspacecenter@gmail.com", "vnwankwo@aul.edu.ng", "oedward@aul.edu.ng"],
 )
 
 LIVE_FRONTEND_URL = "https://www.cespar.space"
