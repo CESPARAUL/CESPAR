@@ -216,6 +216,13 @@ EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="CESPAR <no-reply@cespar.space>")
 
+# Every new data request is emailed to these admins, with the requester as
+# reply-to, so requests are handled by email (not WhatsApp).
+DATA_REQUEST_ADMIN_EMAILS = env.list(
+    "DATA_REQUEST_ADMIN_EMAILS",
+    default=["aulspacelab@gmail.com", "aulspacecenter@gmail.com", "vnwankwo@aul.edu.ng"],
+)
+
 LIVE_FRONTEND_URL = "https://www.cespar.space"
 _ON_SERVER = bool(os.environ.get("RENDER")) or not DEBUG
 FRONTEND_BASE_URL = env("FRONTEND_BASE_URL", default=LIVE_FRONTEND_URL if _ON_SERVER else "http://localhost:3000").rstrip("/")

@@ -1,13 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { siteMeta } from "@/data/content";
 import { cn, toWhatsAppNumber } from "@/lib/utils";
 
 const SHOW_AFTER_PX = 400;
 
+// Data requests are handled by email only (the request form emails the
+// admins), so the WhatsApp shortcut is hidden on the request page.
+const HIDDEN_ON = ["/request-data"];
+
 export function FloatingWhatsApp() {
+  const pathname = usePathname();
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -18,6 +24,8 @@ export function FloatingWhatsApp() {
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+
+  if (HIDDEN_ON.some((p) => pathname?.startsWith(p))) return null;
 
   return (
     <a

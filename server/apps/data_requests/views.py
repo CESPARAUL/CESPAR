@@ -11,7 +11,12 @@ from apps.data_requests.serializers import (
     DataRequestSerializer,
     UpdateRequestStatusSerializer,
 )
-from apps.data_requests.utils import approval_note_for, send_request_approved_email, send_request_submitted_email
+from apps.data_requests.utils import (
+    approval_note_for,
+    send_request_admin_alert,
+    send_request_approved_email,
+    send_request_submitted_email,
+)
 
 
 class RequestListCreateView(APIView):
@@ -28,6 +33,7 @@ class RequestListCreateView(APIView):
         serializer.is_valid(raise_exception=True)
         instance = serializer.save(user=request.user)
         send_request_submitted_email(instance)
+        send_request_admin_alert(instance)
         return Response({"request": DataRequestSerializer(instance).data}, status=201)
 
     def get(self, request):

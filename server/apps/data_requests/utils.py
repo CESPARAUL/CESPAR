@@ -14,6 +14,23 @@ def send_request_submitted_email(instance):
     )
 
 
+def send_request_admin_alert(instance):
+    """Email the CESPAR admins about a new request. Replying goes straight to
+    the requester, so the whole exchange stays on email."""
+    from django.conf import settings
+    admins = [e for e in getattr(settings, "DATA_REQUEST_ADMIN_EMAILS", []) if e]
+    if not admins:
+        return
+    send_branded_email(
+        admins,
+        f"New CESPAR data request: {instance.dataset.title} ({instance.user.name or instance.user.email})",
+        "data_requests/email/request_admin_alert.html",
+        {"user": instance.user, "data_request": instance,
+         "review_url": f"{settings.FRONTEND_BASE_URL}/dashboard"},
+        reply_to=instance.user.email,
+    )
+
+
 # Datasets the approved requester can open straight away on the site
 # (no follow-up from the team needed), and where.
 INSTANT_ACCESS_PAGES = {"magnetometer-data": "/magnetometer"}

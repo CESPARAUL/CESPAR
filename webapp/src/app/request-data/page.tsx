@@ -111,7 +111,7 @@ function RequestDataContent() {
         <SectionHeading
           eyebrow="Data Catalogue"
           title="Request Research Data"
-          description="Browse dataset metadata below — no account needed. To submit a request and download data, sign in or create a free researcher account."
+          description="Browse dataset metadata below — no account needed. To submit a request and download data, sign in or create a free researcher account. Data requests are handled by email only: please submit them here rather than by WhatsApp or phone."
           className="max-w-2xl"
         />
 
